@@ -24,6 +24,12 @@ describe('factor strength', () => {
     expect(log(w(0.05), 'grade', { down: 65 })).toBe(log(w(0.05), 'grade'));
     expect(log(w(-0.05), 'grade', { up: 125 })).toBe(log(w(-0.05), 'grade'));
   });
+  it('the downhill slider scales the benefit, not the slowdown on extreme descents', () => {
+    const at = (g, down) => adjustSpeed(w(g), 3.5, only('grade', { down }));
+    expect(at(-0.33, 65)).toBeLessThan(at(-0.33, 135));
+    expect(at(-0.44, 65)).toBe(at(-0.44, 135));
+    expect(at(-0.44, 100)).toBeLessThan(3.5);
+  });
   it('more exposure means more headwind cost', () => {
     const v = wind => adjustSpeed(w(0), 3.5, only('wind', { wind }));
     expect(v(47)).toBeGreaterThan(v(57));
@@ -37,7 +43,7 @@ describe('factor strength', () => {
     for (const strength of [ends('min'), ends('max'), { up: 125, down: 65, wind: 74, heat: 60 }]) {
       const on = all(strength);
       for (const v of [2.4, 3.5, 5]) {
-        for (const g of [-0.2, -0.08, -0.03, 0, 0.03, 0.1, 0.25]) {
+        for (const g of [-0.44, -0.39, -0.33, -0.2, -0.08, -0.03, 0, 0.03, 0.1, 0.25]) {
           expect(flatEquivalentSpeed(w(g, 60), adjustSpeed(w(g, 60), v, on), on) / v).toBeCloseTo(1, 2);
         }
         expect(solveFlatSpeed(course, runModel(course, v, on).total, on) / v).toBeCloseTo(1, 4);

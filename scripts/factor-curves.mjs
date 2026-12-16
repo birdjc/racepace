@@ -2,7 +2,7 @@
 // Curves come from the app's own functions (caps, 10 m → chest wind scaling, 68 kg), before the ±200 m
 // pace smoothing. Points come from docs/data (see docs/data/README.md for sources).
 // Writes docs/{hills-current,wind-current,heat-curve,flat-cost}.svg; render with video/svg2png.mjs.
-import { adjustSpeed, DOWNHILL_CAP_GRADE, MAX_ABS_GRADE } from '../src/lib/adjust.js';
+import { adjustSpeed, DOWNHILL_CAP_GRADE, MAX_ABS_GRADE, modelGrade } from '../src/lib/adjust.js';
 import { M_PER_MI } from '../src/lib/pace.js';
 import { calcDeltaEC, lookupSpeed } from '../formulas/gap.js';
 import { calcAirPct, calcTreadMetCost } from '../formulas/wind.js';
@@ -27,9 +27,10 @@ const capD = DOWNHILL_CAP_GRADE * 100, capU = MAX_ABS_GRADE * 100;
   const out = [];
   const xs = range(-50, 50, 10), pc = v => `${signed(v)}%`;
   const a = panel(out, { L: 78, R: 930, T: 118, B: 440, x0: -50, x1: 50, xs, xFmt: pc, y0: -4, y1: 18, ys: range(-4, 16, 4), yFmt: v => signed(v), title: 'Measured: extra energy cost vs. level running, J/kg per metre' });
-  a.shade(-50, capD);
+  const fade = range(-45, -20, 0.1).findLast(p => modelGrade(p / 100) !== DOWNHILL_CAP_GRADE); // benefit limit ends here
+  a.shade(fade, capD);
   a.line(extra, range(-45, 45, 0.5), '#1c5cab', { dash: '5 5' });
-  a.line(p => extra(Math.max(p, capD)), range(-50, 45, 0.5), '#1c5cab', { width: 2.5 });
+  a.line(p => extra(modelGrade(p / 100) * 100), range(-50, 45, 0.5), '#1c5cab', { width: 2.5 });
   for (const d of data) {
     a.dot(d.grade * 100, d.cr_j_kg_m - level, { err: d.sd });
     a.note(d.grade * 100 + (d.grade > 0 ? 1.2 : 0), d.cr_j_kg_m - level + (d.grade > 0 ? -0.9 : d.sd + 0.5), `n=${d.n}`, { size: 11, fill: FAINT, anchor: d.grade > 0 ? 'start' : 'middle' });
@@ -37,12 +38,13 @@ const capD = DOWNHILL_CAP_GRADE * 100, capU = MAX_ABS_GRADE * 100;
   key(out, 100, 138, [
     { kind: 'dot', color: DATA, label: 'Minetti 2002: mean ± SD of n trials, 10 elite mountain runners, treadmill' },
     { color: '#1c5cab', label: 'What the app uses' },
-    { color: '#1c5cab', dash: '5 5', label: 'Minetti’s equation where the app’s −8% cap overrides it' }]);
+    { color: '#1c5cab', dash: '5 5', label: 'Minetti’s equation where the app limits the benefit' }]);
   const b = panel(out, { L: 78, R: 930, T: 510, B: 880, x0: -50, x1: 50, xs, xFmt: pc, y0: -100, y1: 80, ys: range(-100, 80, 20), yFmt: pc, title: 'Applied: speed change at equal effort (+ = faster than flat)', xTitle: 'Grade (downhill ← → uphill)' });
-  b.shade(-50, capD); b.shade(capU, 50);
+  b.shade(fade, capD); b.shade(capU, 50); b.shade(-50, -capU);
   for (const [s, c] of paces) b.line(p => hill(s, p), range(-50, 50, 0.25), c);
   for (const d of data) out.push(`<path d="M${b.x(d.grade * 100) - 5},880 l5,-9 l5,9 z" fill="${DATA}"/>`);
-  b.note(-29, -25, 'Steeper than −8%: capped, no extra benefit', { anchor: 'middle' });
+  b.note(-18.5, -25, `−8% to ${signed(fade)}%: no more benefit`, { anchor: 'middle' });
+  b.note(-18.5, -33, 'than −8% gives', { anchor: 'middle' });
   b.note(-49, -84, '▲ grades that were measured: nothing between −10%, 0% and +10%', { fill: DATA });
   key(out, 780, 530, paceKey, 'Flat pace');
   write('hills-current', 950, 'Hills: the measurements and what the app does with them', 'Tested speeds were slow: at most about 8:34/mi on the level, 8:43/mi at −10% and 9:15/mi at +10% (group averages)', out);

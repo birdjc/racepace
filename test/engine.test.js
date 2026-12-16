@@ -104,6 +104,29 @@ describe('adjustments', () => {
     const t8 = runModel(mk(0.08), v0, on).total, t15 = runModel(mk(0.15), v0, on).total, t5 = runModel(mk(0.05), v0, on).total;
     expect(t15).toBeCloseTo(t8, 6);
     expect(t5).toBeGreaterThan(t8); // gentler descents still scale normally
+    const t28 = runModel(mk(0.28), v0, on).total, t32 = runModel(mk(0.32), v0, on).total, t40 = runModel(mk(0.40), v0, on).total, t44 = runModel(mk(0.44), v0, on).total;
+    expect(t28).toBeCloseTo(t8, 6);
+    expect(t32).toBeGreaterThan(t8);  // past about −29% the measured benefit is smaller
+    expect(t40).toBeCloseTo(1000 / v0, -1); // none left near −40%
+    expect(t44).toBeGreaterThan(1000 / v0);
+  });
+  it('the downhill benefit limit has no jumps and never beats −8%', async () => {
+    const { modelGrade, adjustSpeed } = await import('../src/lib/adjust.js');
+    const on = { grade: true, wind: false, heat: false };
+    for (const v of [2.4, 3.5, 5]) {
+      const top = adjustSpeed({ grade: -0.08 }, v, on);
+      let prev = adjustSpeed({ grade: -0.5 }, v, on);
+      for (let g = -0.5; g <= 0; g += 0.001) {
+        const s = adjustSpeed({ grade: g }, v, on);
+        expect(s).toBeLessThanOrEqual(top + 1e-9);
+        expect(Math.abs(s - prev) / v).toBeLessThan(0.015); // the curve itself reaches 0.010 at slow paces
+        prev = s;
+      }
+    }
+    expect(modelGrade(-0.2)).toBe(-0.08);
+    expect(modelGrade(-0.35)).toBe(-0.35);
+    expect(modelGrade(-0.9)).toBe(-0.45);
+    expect(modelGrade(0.9)).toBe(0.45);
   });
   it('pace smoothing softens extremes but keeps the finish time exactly', async () => {
     const { smoothPacePlan } = await import('../src/lib/adjust.js');

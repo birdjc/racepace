@@ -23,7 +23,7 @@ pace and returns the pace the runner can expect at the same effort under the cou
 | **Output** | speed on that grade at the same metabolic power (W/kg). Solved by 10 fixed-point iterations. |
 | **Valid range** | Minetti was fitted on grades from −45% to +45%. The Black table covers 0–10 m/s (reliable data ~2.2–4.7 m/s), and lookups outside it return NaN. |
 | **Other direction** | `gapFromHillSpeed(v, grade)` converts an actual hill speed to its flat equivalent |
-| **App policy** | Not part of John Davis's formula: the race app (`src/lib/adjust.js`) caps the downhill benefit at −8% (steeper descents are paced as −8%) and caps uphill grades at +45%. |
+| **App policy** | Not part of John Davis's formula: the race app (`src/lib/adjust.js`) limits the downhill benefit to what −8% gives (`modelGrade`). From −8% to about −29% descents are paced as −8%; steeper ones use the formula, whose benefit is smaller there. Grades are clamped to ±45%. |
 
 ## 2. Wind: `wind.js`
 

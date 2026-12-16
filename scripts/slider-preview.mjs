@@ -41,7 +41,7 @@ const strengthKey = [
   const xs = range(-12, 12, 0.1);
   p.line(() => 0, xs, C.off, { dash: '5 5' });
   p.line(g => hill(g, 0.5), xs, C.low); p.line(g => hill(g, 1.5), xs, C.high); p.line(g => hill(g, 1), xs, INK, { width: 3 });
-  p.note(-11.7, -12, 'Steeper than −8%: capped at every setting');
+  p.note(-11.7, -12, 'Steeper than −8%: no further benefit at any setting');
   key(out, 600, 130, strengthKey, 'Slider setting');
   bandKey(out, 600, 227, 'Supported: 65–135% down, 75–125% up');
   write('slider-hills', 590, 'Hill sliders at 8:00/mi flat effort', 'Uphill and downhill move separately · band = ±1 SD of Minetti’s measurements at ±10% grade', out);

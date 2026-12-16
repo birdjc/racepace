@@ -782,7 +782,7 @@ function renderLayer() {
     total: S.mode === 'evaluate'
       ? `Bars show how an even effort runs slower (red) or faster (blue) than your flat-equivalent pace on each ${per}.`
       : `Bars show how each ${per} of your plan differs from your effort pace, with all included adjustments.`,
-    grade: `Bars show the effect of the grade alone. Descents steeper than ${Math.round(DOWNHILL_CAP_GRADE * 100)}% get no extra benefit.`,
+    grade: `Bars show the effect of the grade alone. No descent gets more benefit than a ${Math.round(DOWNHILL_CAP_GRADE * 100).toString().replace('-', '−')}% one.`,
     wind: (() => {
       const hw = S.windows.map(headwindComponent);
       const head = hw.filter(x => x > 0.3).length / hw.length, tail = hw.filter(x => x < -0.3).length / hw.length;
@@ -1188,7 +1188,7 @@ function renderMethod() {
     ${S.mode === 'plan' && S.tilt ? `<p><b>Split strategy.</b> The flat effort pace changes steadily from start to finish (${S.tilt < 0 ? 'faster' : 'slower'} at the end), averaging exactly your goal pace, so the goal time is unchanged. The second half's effort is ${Math.abs(S.tilt)}% of the goal time ${S.tilt < 0 ? 'faster' : 'slower'} than the first. The hourly weather is still placed at your average goal pace.</p>` : ''}
     ${isCustomStrength(strength) ? `<p><b>Custom settings.</b> Uphill ${strength.up}%, downhill ${strength.down}% and heat ${strength.heat}% of the standard effect; ${strength.wind}% of the forecast wind reaches the runner (standard ${STRENGTH.wind.def}%). Each slider is limited to what the research supports: the spread in Minetti's measurements for hills, city to open-road shelter for wind, and the uncertainty in the average effect at 70–80°F for heat.</p>` : ''}
     <p><b>Adjustments</b> are applied in the order grade → wind → heat, each keeping the effort of the flat-ground pace in calm, cool air.
-      Grade uses Minetti (2002) and the Black et al. (2018) running-cost data, with descents steeper than ${Math.round(DOWNHILL_CAP_GRADE * 100)}% given no extra benefit.
+      Grade uses Minetti (2002) and the Black et al. (2018) running-cost data, with no descent given more benefit than a ${Math.round(DOWNHILL_CAP_GRADE * 100).toString().replace('-', '−')}% one; past about −29% the measured benefit is smaller than that, and is used as is.
       Wind uses an aerodynamic drag model, with wind measured at 10 m and scaled to chest height (${isCustom('wind') ? `${strength.wind}% of the forecast` : `α = ${WIND_ALPHA}`}), for a ${RUNNER_KG} kg runner.
       Heat uses a temperature and humidity model fit to marathon results (Mantzios et al. 2022); applying it hour by hour is an approximation.
       Each hour's weather is assigned using ${S.recorded ? 'the times in your recording' : `elapsed time at your ${S.mode === 'evaluate' ? 'actual average' : 'goal'} pace`}. The pace plan is then smoothed over ±${PACE_SMOOTH_M} m, which leaves the finish time unchanged.</p>

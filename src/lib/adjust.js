@@ -1,7 +1,7 @@
 // Applies the grade, wind and heat adjustments to the 100 m calculation windows.
 // Order is fixed (GAP → wind → heat) and each factor can be switched off. All three use the
 // "effort" direction: goal flat, calm, cool speed -> expected speed under course conditions.
-import { hillSpeedFromFlatEffort, gapFromHillSpeed } from '../../formulas/gap.js';
+import { hillSpeedFromFlatEffort, gapFromHillSpeed, calcDeltaEC } from '../../formulas/gap.js';
 import { speedInWindFromEffort, calmEquivalentSpeed } from '../../formulas/wind.js';
 import { heatAdjustedSpeedFromEffort, coolEquivalentSpeed } from '../../formulas/heat.js';
 import { weatherForElapsed } from './weather.js';
@@ -9,9 +9,11 @@ import { weatherForElapsed } from './weather.js';
 export const WIND_ALPHA = 0.3;
 export const RUNNER_KG = 68;
 export const MAX_ABS_GRADE = 0.45; // Minetti polynomial fit range (uphill cap)
-// Downhill benefit cap (decided 2026-10-01): descents steeper than −8% get no more benefit than −8%.
+// Downhill benefit limit (2026-10-01, revised 2026-12-16): no descent gets more benefit than −8% does.
 // Minetti measured metabolic cost only; braking, footing and leg speed stop runners from using the
 // full theoretical benefit of steep descents. −8% is where the original GAP app starts warning.
+// The limit is on the benefit, not the grade: past about −29% the model's own benefit is smaller than
+// that, so it applies as measured (none left near −40%, then a slowdown).
 export const DOWNHILL_CAP_GRADE = -0.08;
 // Pace-plan smoothing (decided 2026-10-01): each stretch's seconds-per-metre is averaged with its
 // neighbours within ±200 m (length-weighted), then rescaled so the finish time is unchanged.
@@ -42,9 +44,19 @@ const windAlpha = on => {
   const p = strengthOf(on, 'wind');
   return p === STRENGTH.wind.def ? WIND_ALPHA : Math.log(p / 100) / Math.log(1.5 / 10);
 };
-const capGrade = g => Math.max(DOWNHILL_CAP_GRADE, Math.min(MAX_ABS_GRADE, g));
+// The grade handed to the model: clamped to Minetti's ±45%, and −8% wherever a steeper descent would cost
+// less energy than −8% (the added cost depends only on grade, so this is the same at every pace)
+export function modelGrade(grade) {
+  const g = Math.max(-MAX_ABS_GRADE, Math.min(MAX_ABS_GRADE, grade));
+  return g < DOWNHILL_CAP_GRADE && calcDeltaEC(g) < calcDeltaEC(DOWNHILL_CAP_GRADE) ? DOWNHILL_CAP_GRADE : g;
+}
 const scale = (from, to, pct) => (pct === 100 ? to : from * (to / from) ** (pct / 100));
-const hillSpeed = (v, g, on) => scale(v, hillSpeedFromFlatEffort(v, g), strengthOf(on, g < 0 ? 'down' : 'up'));
+const hillSpeed = (v, g, on) => {
+  const to = hillSpeedFromFlatEffort(v, g);
+  // The downhill slider scales the benefit; very steep descents that slow the runner are left as modelled
+  if (g < 0 && to <= v) return to;
+  return scale(v, to, strengthOf(on, g < 0 ? 'down' : 'up'));
+};
 
 // Weather profile: each window gets the conditions of the hour block it falls in, using elapsed
 // time at a steady average speed at the window midpoint (plan mode: the goal pace; evaluate mode:
@@ -65,8 +77,9 @@ export const headwindComponent = w => w.wx.windMs * Math.cos(w.windAngle * Math.
 function adjustOne(w, baseSpeed, on, warn) {
   let v = baseSpeed;
   if (on.grade) {
-    const g = capGrade(w.grade);
+    const g = modelGrade(w.grade);
     if (w.grade > MAX_ABS_GRADE) warn.add('Some uphill grades are steeper than 45%, so they were capped for the grade model.');
+    if (w.grade < -MAX_ABS_GRADE) warn.add('Some downhill grades are steeper than −45%, so they were capped for the grade model.');
     const v2 = hillSpeed(v, g, on);
     if (Number.isFinite(v2) && v2 > 0) v = v2;
     else warn.add('The grade model could not solve some very steep stretches; those were left unadjusted.');
@@ -124,7 +137,7 @@ export function flatEquivalentSpeed(w, actualSpeed, on) {
   if (!(v > 0)) return NaN;
   if (on.heat) v = scale(v, coolEquivalentSpeed(v, w.wx.tempC, w.wx.rh), strengthOf(on, 'heat'));
   if (on.wind) v = calmEquivalentSpeed(v, w.wx.windMs, w.windAngle, { weightKg: RUNNER_KG, alpha: windAlpha(on) });
-  if (on.grade && Number.isFinite(v)) v = flatFromHill(v, capGrade(w.grade), on);
+  if (on.grade && Number.isFinite(v)) v = flatFromHill(v, modelGrade(w.grade), on);
   return Number.isFinite(v) && v > 0 ? v : NaN;
 }
 
@@ -188,9 +201,10 @@ export const STEEP_DOWN = -0.08;
 export const STEEP_UP = 0.25;
 export function steepGradeNotes(windows) {
   const len = pred => windows.filter(pred).reduce((s, w) => s + w.length, 0);
+  const fading = len(w => w.grade < STEEP_DOWN && modelGrade(w.grade) !== DOWNHILL_CAP_GRADE);
   const down = len(w => w.grade < STEEP_DOWN), up = len(w => w.grade > STEEP_UP);
   const notes = [];
-  if (down > 0) notes.push(`${(down / 1000).toFixed(1)} km is steeper than −8% downhill. Those stretches are paced as if they were −8%, because runners can't use the full theoretical benefit of steeper descents.`);
+  if (down > 0) notes.push(`${(down / 1000).toFixed(1)} km is steeper than −8% downhill. Those stretches get no more benefit than a −8% one, because runners can't use the full theoretical benefit of steep descents.${fading > 0 ? ` On the ${(fading / 1000).toFixed(1)} km where the benefit is smaller still (steeper than about −29%), the model's own value is used.` : ''}`);
   if (up > 0) notes.push(`${(up / 1000).toFixed(1)} km is steeper than +25% uphill. Walking may be more efficient than running there, and the model assumes running.`);
   return notes;
 }
