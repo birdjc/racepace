@@ -97,7 +97,10 @@ $('demo-btn').addEventListener('click', async () => {
     const res = await fetch('./demo/demo-course.gpx');
     if (!res.ok) throw new Error('Could not load the demo course.');
     setGpx(await res.text(), 'demo-course.gpx');
-    if (!$('race-name-input').value) { $('race-name-input').value = 'Demo course'; input.nameAuto = true; }
+    // 2026 Boston Marathon: Monday, April 20, open Wave 1
+    $('race-date').value = '2026-04-20';
+    $('start-time').value = '10:00';
+    for (const id of ['race-date', 'start-time']) $(id).dispatchEvent(new Event('change', { bubbles: true }));
   } catch (ex) { showFormError(ex.message); }
 });
 

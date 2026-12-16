@@ -101,7 +101,7 @@ formulas/        standalone GAP / wind / heat formulas + model tables (from John
 src/lib/         gpx, geo, elevation, weather, profile (smoothing), segments, adjust, splits, pace
 src/ui/          map (Leaflet), interactive profile, splits chart/table/CSV, shared helpers
 src/main.js      UI state and wiring
-public/demo/     demo course GPX
+public/demo/     demo GPX files (Boston Marathon route and a simulated 2026 run)
 test/            Vitest unit tests + fixtures
 scripts/         fixture generator, live smoke tests
 reference/       original source of the three Running Writings apps
@@ -111,5 +111,6 @@ reference/       original source of the three Running Writings apps
 - Models: John J. Davis, [Running Writings](https://apps.runningwritings.com/) (MIT)
 - Weather: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Free for non-commercial use; commercial use needs their paid API plan
 - Elevation: Mapzen / AWS Terrain Tiles
+- Demo course and run (`public/demo/`): route © OpenStreetMap contributors, available under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/); the run's times are simulated
 - Map: CARTO Basemaps with a key (© OpenStreetMap contributors, © CARTO; free up to 5M tile requests/month non-commercial, 1M commercial). Without a key: OpenStreetMap tiles (usage policy applies), dark via a CSS filter
 - Place names: Nominatim (max 1 request/s)
