@@ -18,6 +18,34 @@ export const DOWNHILL_CAP_GRADE = -0.08;
 // Effort and heart rate lag terrain by 30–60 s, so runners don't switch pace every 100 m.
 export const PACE_SMOOTH_M = 200;
 
+// Factor strength (decided 2026-12-16): sliders limited to the range the evidence supports.
+//   up, down, heat: percent of the model's effect, scaled in log speed (100 = the model as published)
+//   wind: percent of the 10 m forecast wind that reaches the runner
+// up/down: ±1 SD of Minetti's running cost at +10% / −10%. wind: the original calculator's city (α 0.4)
+// to open road (α 0.16) settings. heat: 95% interval of the average effect at 70–80 °F from a refit of the
+// marathon data with race-day effects (scripts/heat-evidence.R holds the base fit).
+export const STRENGTH = {
+  up: { min: 75, max: 125, step: 5, def: 100 },
+  down: { min: 65, max: 135, step: 5, def: 100 },
+  wind: { min: 47, max: 74, step: 1, def: 57 },
+  heat: { min: 60, max: 120, step: 5, def: 100 }
+};
+export const defaultStrength = () => Object.fromEntries(Object.entries(STRENGTH).map(([k, r]) => [k, r.def]));
+export const isCustomStrength = s => !!s && Object.entries(STRENGTH).some(([k, r]) => (s[k] ?? r.def) !== r.def);
+// Strengths travel with the factor switches as on.strength; missing = defaults. Values are clamped.
+const strengthOf = (on, k) => {
+  const { min, max, def } = STRENGTH[k];
+  return Math.max(min, Math.min(max, on.strength?.[k] ?? def));
+};
+// Share of the 10 m wind at chest height → power-law exponent. The default keeps α = 0.3 exactly (56.6%).
+const windAlpha = on => {
+  const p = strengthOf(on, 'wind');
+  return p === STRENGTH.wind.def ? WIND_ALPHA : Math.log(p / 100) / Math.log(1.5 / 10);
+};
+const capGrade = g => Math.max(DOWNHILL_CAP_GRADE, Math.min(MAX_ABS_GRADE, g));
+const scale = (from, to, pct) => (pct === 100 ? to : from * (to / from) ** (pct / 100));
+const hillSpeed = (v, g, on) => scale(v, hillSpeedFromFlatEffort(v, g), strengthOf(on, g < 0 ? 'down' : 'up'));
+
 // Weather profile: each window gets the conditions of the hour block it falls in, using elapsed
 // time at a steady average speed at the window midpoint (plan mode: the goal pace; evaluate mode:
 // the actual finish time's pace). Adds the wind angle relative to the runner (0° = headwind).
@@ -37,19 +65,19 @@ export const headwindComponent = w => w.wx.windMs * Math.cos(w.windAngle * Math.
 function adjustOne(w, baseSpeed, on, warn) {
   let v = baseSpeed;
   if (on.grade) {
-    const g = Math.max(DOWNHILL_CAP_GRADE, Math.min(MAX_ABS_GRADE, w.grade));
+    const g = capGrade(w.grade);
     if (w.grade > MAX_ABS_GRADE) warn.add('Some uphill grades are steeper than 45%, so they were capped for the grade model.');
-    const v2 = hillSpeedFromFlatEffort(v, g);
+    const v2 = hillSpeed(v, g, on);
     if (Number.isFinite(v2) && v2 > 0) v = v2;
     else warn.add('The grade model could not solve some very steep stretches; those were left unadjusted.');
   }
   if (on.wind) {
-    const v2 = speedInWindFromEffort(v, w.wx.windMs, w.windAngle, { weightKg: RUNNER_KG, alpha: WIND_ALPHA });
+    const v2 = speedInWindFromEffort(v, w.wx.windMs, w.windAngle, { weightKg: RUNNER_KG, alpha: windAlpha(on) });
     if (Number.isFinite(v2) && v2 > 0) v = v2;
     else warn.add('The wind model could not solve some stretches; those were left unadjusted.');
   }
   if (on.heat) {
-    v = heatAdjustedSpeedFromEffort(v, w.wx.tempC, w.wx.rh);
+    v = scale(v, heatAdjustedSpeedFromEffort(v, w.wx.tempC, w.wx.rh), strengthOf(on, 'heat'));
   }
   return v;
 }
@@ -79,12 +107,24 @@ export function smoothPacePlan(windows, speeds, radiusM = PACE_SMOOTH_M) {
 // Recorded runs: the flat, ideal-conditions speed equivalent to an actual speed on one stretch.
 // Undoes the plan chain in reverse (heat → wind → grade) with John Davis's "pace" direction
 // formulas, honouring the same factor switches and grade caps. NaN if a model cannot solve it.
+function flatFromHill(actual, g, on) {
+  if (strengthOf(on, g < 0 ? 'down' : 'up') === 100) return gapFromHillSpeed(actual, g);
+  // No closed form once the effect is scaled: adjust the flat speed until it gives the actual one
+  let v = gapFromHillSpeed(actual, g);
+  for (let i = 0; i < 60; i++) {
+    const r = actual / hillSpeed(v, g, on);
+    if (!Number.isFinite(r)) return NaN;
+    if (Math.abs(r - 1) < 1e-7) return v;
+    v *= Math.sqrt(r); // damped, so it also settles on steep climbs
+  }
+  return Math.abs(actual / hillSpeed(v, g, on) - 1) < 1e-3 ? v : NaN;
+}
 export function flatEquivalentSpeed(w, actualSpeed, on) {
   let v = actualSpeed;
   if (!(v > 0)) return NaN;
-  if (on.heat) v = coolEquivalentSpeed(v, w.wx.tempC, w.wx.rh);
-  if (on.wind) v = calmEquivalentSpeed(v, w.wx.windMs, w.windAngle, { weightKg: RUNNER_KG, alpha: WIND_ALPHA });
-  if (on.grade && Number.isFinite(v)) v = gapFromHillSpeed(v, Math.max(DOWNHILL_CAP_GRADE, Math.min(MAX_ABS_GRADE, w.grade)));
+  if (on.heat) v = scale(v, coolEquivalentSpeed(v, w.wx.tempC, w.wx.rh), strengthOf(on, 'heat'));
+  if (on.wind) v = calmEquivalentSpeed(v, w.wx.windMs, w.windAngle, { weightKg: RUNNER_KG, alpha: windAlpha(on) });
+  if (on.grade && Number.isFinite(v)) v = flatFromHill(v, capGrade(w.grade), on);
   return Number.isFinite(v) && v > 0 ? v : NaN;
 }
 
@@ -114,7 +154,7 @@ export function tiltedSpeeds(windows, v0, split) {
 
 // Everything the UI needs: base, the combined run (per toggles) and each factor alone
 export function computeAll(windows, baseSpeed, toggles) {
-  const none = { grade: false, wind: false, heat: false };
+  const none = { grade: false, wind: false, heat: false, strength: toggles.strength };
   const runs = {
     base: runModel(windows, baseSpeed, none),
     total: runModel(windows, baseSpeed, toggles),

@@ -17,6 +17,8 @@ Upload a GPX course and a start date and time, then choose a mode:
   6:00/mi) and that split's adjusted time is recalculated; the totals update and the other splits
   stay as they are.
 
+- **Fine-tuning** (Advanced): sliders for uphill, downhill, wind exposure and heat, each limited to
+  the range the research supports. Results made with custom settings are labelled.
 - **Split strategy** (plan mode): a slider tilts the effort from a negative split (faster second
   half) through even to a positive split, keeping the goal time unchanged.
 - **Explore the course:** hover the map or elevation profile for any 100 m stretch, or drag across

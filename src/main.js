@@ -5,7 +5,7 @@ import { getRaceWeather, getTimezone, localToMs } from './lib/weather.js';
 import { analyseRecording, utcToLocal, STOP_SPEED } from './lib/recorded.js';
 import { smoothElevation } from './lib/profile.js';
 import { buildWindows, hillSegments, WINDOW_M } from './lib/segments.js';
-import { attachWeather, computeAll, solveFlatSpeed, tiltedSpeeds, pacingOpportunity, headwindComponent, WIND_ALPHA, RUNNER_KG, DOWNHILL_CAP_GRADE, PACE_SMOOTH_M } from './lib/adjust.js';
+import { attachWeather, computeAll, solveFlatSpeed, tiltedSpeeds, pacingOpportunity, headwindComponent, WIND_ALPHA, RUNNER_KG, DOWNHILL_CAP_GRADE, PACE_SMOOTH_M, STRENGTH, defaultStrength, isCustomStrength } from './lib/adjust.js';
 import { makeSplits, splitBoundaries, splitPace, splitPaceDelta, timeAt, runTimeAt } from './lib/splits.js';
 import { addEdit, findEdit, effortRun, adjustedRun } from './lib/edits.js';
 import { parseDuration, parseSplit } from './lib/pace.js';
@@ -402,6 +402,9 @@ function applyPlanEdits() {
 }
 const editable = () => S && !S.recorded;
 
+// Factor strengths (see STRENGTH in adjust.js). Kept between calculations, reset on page load.
+let strength = defaultStrength();
+
 $('input-form').addEventListener('submit', async e => {
   e.preventDefault();
   hideFormError();
@@ -459,7 +462,7 @@ $('input-form').addEventListener('submit', async e => {
       mode: runMode, recorded, pauses, removePauses, recPoints, course, prof, windows, hills, weather, place, startLocal, gain, loss,
       enteredSec: goalSec, edits: [], tilt: 0,
       name: $('race-name-input').value.trim() || course.name || input.fileName.replace(/\.gpx$/i, ''),
-      toggles: { grade: true, wind: true, heat: true },
+      toggles: { grade: true, wind: true, heat: true, strength },
       splitMode: units, layer: recorded ? 'effort' : 'total', selected: null, hovered: null, range: null
     };
     recompute();
@@ -721,10 +724,11 @@ function renderSummary() {
     v.textContent = formatDelta(sec);
     v.className = `factor-val ${toggles[f] ? deltaClass(sec) : ''}`;
     const per = sec / course.distance * u;
-    b.querySelector('.factor-sub').textContent = `${per >= 0 ? '+' : '−'}${Math.abs(per).toFixed(1)} s/${units}${toggles[f] ? '' : ' · excluded'}`;
+    b.querySelector('.factor-sub').textContent = `${per >= 0 ? '+' : '−'}${Math.abs(per).toFixed(1)} s/${units}${toggles[f] ? '' : ' · excluded'}${customFactor(f) ? ' · custom' : ''}`;
     b.setAttribute('aria-label', `${b.querySelector('.factor-name').textContent}: ${formatDelta(sec)}, ${toggles[f] ? 'included' : 'excluded'}. Click to ${toggles[f] ? 'exclude' : 'include'}.`);
   }
   renderEditNote();
+  renderTune();
   const opp = pacingOpportunity(result.impact.total, goalSec);
   $('opp-mark').style.left = `${opp.score * 100}%`;
   const anyOn = toggles.grade || toggles.wind || toggles.heat;
@@ -950,6 +954,43 @@ function buildSplitRows() {
   return out;
 }
 
+// ---------- factor strength sliders
+const TUNE_NAMES = { up: 'uphill', down: 'downhill', wind: 'wind exposure', heat: 'heat' };
+const FACTOR_STRENGTHS = { grade: ['up', 'down'], wind: ['wind'], heat: ['heat'] };
+const isCustom = k => strength[k] !== STRENGTH[k].def;
+const customFactor = f => FACTOR_STRENGTHS[f].some(isCustom);
+const tuneText = k => `${strength[k]}%${isCustom(k) ? '' : ' (standard)'}`;
+const tuneInputs = [...document.querySelectorAll('#tune input[type=range]')];
+for (const el of tuneInputs) {
+  const { min, max, step } = STRENGTH[el.dataset.k];
+  Object.assign(el, { min, max, step });
+  el.addEventListener('input', () => setStrength({ ...strength, [el.dataset.k]: Number(el.value) }));
+}
+$('tune-reset').addEventListener('click', () => setStrength(defaultStrength()));
+let tuneTimer = 0;
+function setStrength(next) {
+  strength = next;
+  renderTune();
+  if (!S) return;
+  S.toggles.strength = strength;
+  // Evaluate mode re-solves, which is slower than a frame: wait for a short gap in the dragging
+  clearTimeout(tuneTimer);
+  tuneTimer = setTimeout(() => { recompute(); renderResults(); }, 60);
+}
+function renderTune() {
+  const custom = isCustomStrength(strength);
+  for (const el of tuneInputs) {
+    const k = el.dataset.k;
+    el.value = String(strength[k]);
+    $(`tune-${k}-out`).textContent = tuneText(k);
+    el.setAttribute('aria-valuetext', k === 'wind' ? `${strength[k]}% of the forecast wind` : `${strength[k]}% of the standard effect`);
+  }
+  $('tune-pill').hidden = !custom;
+  $('tune-reset').disabled = !custom;
+  $('tune-note').hidden = !custom;
+  $('tune-note').textContent = custom ? `Uses custom adjustment settings: ${Object.keys(STRENGTH).filter(isCustom).map(k => `${TUNE_NAMES[k]} ${strength[k]}%`).join(', ')}.` : '';
+}
+
 // ---------- split strategy (plan mode)
 let tiltFrame = 0;
 function setTilt(value) {
@@ -1142,9 +1183,10 @@ function renderMethod() {
     ${S.mode === 'evaluate' ? `<p><b>Evaluate mode.</b> The app finds the flat, ideal-conditions time whose adjusted time on this course matches yours, assuming an even effort. The splits show how that even effort would have split on this course; compare them with your watch splits.</p>` : ''}
     ${S.edits.length ? `<p><b>Edited effort splits.</b> Each edited split's 100 m stretches are run through the models again at the effort pace you entered. Its adjusted time changes by the ratio of the new to the old adjusted speed, which keeps the ±${PACE_SMOOTH_M} m smoothing inside the split and leaves every other split exactly as it was. The hourly weather stays where the original ${S.mode === 'evaluate' ? 'evaluation' : 'plan'} placed it.</p>` : ''}
     ${S.mode === 'plan' && S.tilt ? `<p><b>Split strategy.</b> The flat effort pace changes steadily from start to finish (${S.tilt < 0 ? 'faster' : 'slower'} at the end), averaging exactly your goal pace, so the goal time is unchanged. The second half's effort is ${Math.abs(S.tilt)}% of the goal time ${S.tilt < 0 ? 'faster' : 'slower'} than the first. The hourly weather is still placed at your average goal pace.</p>` : ''}
+    ${isCustomStrength(strength) ? `<p><b>Custom settings.</b> Uphill ${strength.up}%, downhill ${strength.down}% and heat ${strength.heat}% of the standard effect; ${strength.wind}% of the forecast wind reaches the runner (standard ${STRENGTH.wind.def}%). Each slider is limited to what the research supports: the spread in Minetti's measurements for hills, city to open-road shelter for wind, and the uncertainty in the average effect at 70–80°F for heat.</p>` : ''}
     <p><b>Adjustments</b> are applied in the order grade → wind → heat, each keeping the effort of the flat-ground pace in calm, cool air.
       Grade uses Minetti (2002) and the Black et al. (2018) running-cost data, with descents steeper than ${Math.round(DOWNHILL_CAP_GRADE * 100)}% given no extra benefit.
-      Wind uses an aerodynamic drag model, with wind measured at 10 m and scaled to chest height (α = ${WIND_ALPHA}), for a ${RUNNER_KG} kg runner.
+      Wind uses an aerodynamic drag model, with wind measured at 10 m and scaled to chest height (${isCustom('wind') ? `${strength.wind}% of the forecast` : `α = ${WIND_ALPHA}`}), for a ${RUNNER_KG} kg runner.
       Heat uses a temperature and humidity model fit to marathon results (Mantzios et al. 2022); applying it hour by hour is an approximation.
       Each hour's weather is assigned using ${S.recorded ? 'the times in your recording' : `elapsed time at your ${S.mode === 'evaluate' ? 'actual average' : 'goal'} pace`}. The pace plan is then smoothed over ±${PACE_SMOOTH_M} m, which leaves the finish time unchanged.</p>
     <p><b>Credits.</b> Models adapted from John J. Davis's <a href="https://apps.runningwritings.com/" target="_blank" rel="noopener">Running Writings</a> calculators (MIT license).
@@ -1176,7 +1218,7 @@ function exportCsv() {
     ...(eff ? [r.effort ?? ''] : []), ...(edits ? [r.edited ? 'yes' : ''] : []), r.time, r.pace, ascii(r.paceDelta), ...(S.recorded ? [r.extra ?? ''] : []), r.cum, ascii(r.cumDelta)
   ]);
   const safe = S.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'race';
-  downloadCsv(`${safe}-${S.recorded ? 'recorded' : S.mode === 'evaluate' ? 'evaluation' : 'plan'}-${S.splitMode}-splits.csv`, header, rows);
+  downloadCsv(`${safe}-${S.recorded ? 'recorded' : S.mode === 'evaluate' ? 'evaluation' : 'plan'}-${S.splitMode}${isCustomStrength(strength) ? '-custom' : ''}-splits.csv`, header, rows);
 }
 
 // Read-only hook for debugging in the console

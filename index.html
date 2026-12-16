@@ -168,6 +168,7 @@
             </div>
           </div>
           <p class="note edit-note" id="edit-note" hidden></p>
+          <p class="note edit-note" id="tune-note" hidden></p>
           <div class="opp">
             <div class="opp-head"><span class="kicker" id="opp-title">Pacing opportunity</span><span class="pill" id="opp-label"></span></div>
             <div class="gauge" role="img" id="opp-gauge"><div class="gauge-mark" id="opp-mark"></div></div>
@@ -192,6 +193,35 @@
           <p class="note factors-note" id="factors-note">Each card shows that factor on its own. Click a card to include or exclude it from your plan.</p>
         </div>
       </div>
+
+      <!-- Factor strength -->
+      <details class="card tune" id="tune">
+        <summary>Advanced: fine-tune the adjustments <span class="pill" id="tune-pill" hidden>Custom</span></summary>
+        <p class="note">Each slider covers only the range the research supports. 100% (57% for wind) is the standard model.</p>
+        <div class="tune-grid">
+          <div class="tune-row">
+            <div class="tilt-head"><label for="tune-up" class="kicker">Uphill slowdown</label><output class="tune-out" id="tune-up-out" for="tune-up"></output></div>
+            <input type="range" id="tune-up" data-k="up" />
+            <div class="tune-ends"><span>Milder</span><span>Stronger</span></div>
+          </div>
+          <div class="tune-row">
+            <div class="tilt-head"><label for="tune-down" class="kicker">Downhill benefit</label><output class="tune-out" id="tune-down-out" for="tune-down"></output></div>
+            <input type="range" id="tune-down" data-k="down" />
+            <div class="tune-ends"><span>Smaller</span><span>Larger</span></div>
+          </div>
+          <div class="tune-row">
+            <div class="tilt-head"><label for="tune-wind" class="kicker">Wind exposure</label><output class="tune-out" id="tune-wind-out" for="tune-wind"></output></div>
+            <input type="range" id="tune-wind" data-k="wind" />
+            <div class="tune-ends"><span>City</span><span>Open road</span></div>
+          </div>
+          <div class="tune-row">
+            <div class="tilt-head"><label for="tune-heat" class="kicker">Heat slowdown</label><output class="tune-out" id="tune-heat-out" for="tune-heat"></output></div>
+            <input type="range" id="tune-heat" data-k="heat" />
+            <div class="tune-ends"><span>Milder</span><span>Stronger</span></div>
+          </div>
+        </div>
+        <button type="button" class="link-btn" id="tune-reset" disabled>Reset to standard</button>
+      </details>
 
       <!-- Course: shared layer selector, map, profile -->
       <section class="card course-card" aria-labelledby="course-title">
